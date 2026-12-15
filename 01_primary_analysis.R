@@ -126,7 +126,7 @@ read_analysis_lesions <- function() {
             !anyDuplicated(paste(x$ID, x$Lesion, sep="/")),
             all(x$`Manual vs OGD` %in% c("Consistent", "Inconsistent")),
             all(x$`OGD vs AI` %in% c("Consistent", "Inconsistent")),
-            !any(x$ID %in% c("10053", "07021", "09013", "10014", "08045", "09006", "01053")))
+            !any(x$ID %in% c("10051", "07021", "09013", "10014", "08045", "09006", "01053")))
   x$Manual_Result[x$`Manual vs OGD` == "Consistent"] <-
     x$OGD_Result[x$`Manual vs OGD` == "Consistent"]
   x$AI_keyframe_reading_Result[x$`OGD vs AI` == "Consistent"] <-
