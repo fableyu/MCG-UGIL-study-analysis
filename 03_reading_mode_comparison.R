@@ -111,6 +111,10 @@ summary <- bind_rows(summary, krow)
 
 # Compare paired reading times and export results.
 reading <- read_homece("3.reading time", "id")
+manual_col <- grep("^manual reading", names(reading), value = TRUE)[1]
+ai_col <- grep("^AI keyframe reading", names(reading), value = TRUE)[1]
+reading$`manual reading` <- suppressWarnings(as.numeric(trimws(as.character(reading[[manual_col]]))))
+reading$`AI keyframe reading` <- suppressWarnings(as.numeric(trimws(as.character(reading[[ai_col]]))))
 stopifnot(nrow(reading) == 475L, !anyDuplicated(reading$id),
           setequal(reading$id, mc$id),
           is.numeric(reading$`manual reading`), is.numeric(reading$`AI keyframe reading`),

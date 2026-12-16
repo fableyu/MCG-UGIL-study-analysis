@@ -42,7 +42,7 @@ The required worksheets are:
 
 Participant-level data are not included in this code package.
 
-Procedural steps are derived from the recorded self-administration status. Responses to water guidance are read from `1.procedural steps`.
+Responses to water guidance are read from `1.procedural steps`.
 
 ## Run
 

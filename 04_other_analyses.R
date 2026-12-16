@@ -82,8 +82,8 @@ study_flow <- data.frame(
               "Enrolled", "Unable to swallow capsule", "Safety analysis set",
               "Data receiver loss", "MCG recordings for assessment", "Unexpected receiver shutdown",
               "Refused OGD", "OGD incomplete", "Full analysis set"),
-  N = c(nrow(screening), sum(screening$`Reason for exclusion` == "Declined participation"),
-        sum(screening$`Reason for exclusion` == "Did not meet inclusion criteria"), nrow(enrolled),
+  N = c(nrow(screening), sum(screening$`Reason for exclusion` == "Declined participation", na.rm = TRUE),
+        sum(screening$`Reason for exclusion` == "Did not meet inclusion criteria", na.rm = TRUE), nrow(enrolled),
         unable_swallow, n_sas, reason_n("Data receiver loss"),
         n_sas - reason_n("Data receiver loss"), reason_n("Unexpected receiver shutdown"),
         reason_n("Refused OGD"), reason_n("OGD incomplete"), n_fas))
@@ -120,37 +120,48 @@ centres <- do.call(rbind, lapply(sprintf("%02d", 1:11), function(code) {
              Percent = 100 * nrow(d) / nrow(enrolled), First_enrolment = as.Date(min(d$Date)))
 }))
 
-# Table S4: procedural steps.
-result <- baseline$`Self-administered Results`
+# Table S4: procedural steps, read from the recorded worksheet.
+result <- trimws(as.character(baseline$`Self-administered Results`))
 known_results <- c("Normal independent completion", "Posture movements are not standard",
   "Drink water 500-700ml", "Drink water<500ml",
   "Posture movements are not standard, Drink water<500ml",
   "Posture movements are not standard, Drink water 500-700ml")
 stopifnot(all(result %in% known_results))
-water_low <- grepl("Drink water<500ml", result, fixed = TRUE)
-water_mid <- grepl("Drink water 500-700ml", result, fixed = TRUE)
-posture_bad <- grepl("Posture movements are not standard", result, fixed = TRUE)
 step_rows <- function(step, categories, counts) data.frame(
   Step = step, Category = categories, N = counts, Denominator = n_fas,
   Percent = 100 * counts / n_fas)
 other_steps <- c("Watching procedural guidance videos", "Completing gastric cleaning",
                  "Turning on the receiver", "Entering the capsule ID", "Turning on the capsule",
                  "Pairing the capsule with the receiver", "Swallowing the capsule")
-procedural_records <- data.frame(ID=baseline$Id, `Self-administered Results`=result,
-                                 check.names=FALSE)
-for (step in other_steps) procedural_records[[step]] <- "Completed"
-procedural_records$`Water intake` <- ifelse(water_low,"<500 mL",
-  ifelse(water_mid,"500-<700 mL",">=700 mL"))
-procedural_records$`Postural manoeuvres` <- ifelse(posture_bad,"Non-standard","As prescribed")
-water_guidance <- read_sheet("1.procedural steps", "ID")
-stopifnot(nrow(water_guidance) == n_fas, !anyDuplicated(water_guidance$ID),
-          setequal(water_guidance$ID, baseline$Id))
-response <- water_guidance$`Response to water guidance`[match(baseline$Id, water_guidance$ID)]
+water_levels <- c(">=700 mL", "500-<700 mL", "<500 mL")
+posture_levels <- c("As prescribed", "Non-standard")
+recorded_columns <- c("Self-administered Results", other_steps, "Water intake", "Postural manoeuvres")
+step_columns <- c(recorded_columns, "Response to water guidance")
+step_sheet <- read_sheet("1.procedural steps", "ID")
+stopifnot(nrow(step_sheet) == n_fas, !anyDuplicated(step_sheet$ID),
+          setequal(step_sheet$ID, baseline$Id), all(step_columns %in% names(step_sheet)))
+step_sheet <- step_sheet[match(baseline$Id, step_sheet$ID), ]
+for (column in step_columns) step_sheet[[column]] <- trimws(as.character(step_sheet[[column]]))
+stopifnot(!anyNA(step_sheet[step_columns]),
+          all(step_sheet$`Water intake` %in% water_levels),
+          all(step_sheet$`Postural manoeuvres` %in% posture_levels))
+water_low <- step_sheet$`Water intake` == "<500 mL"
+water_mid <- step_sheet$`Water intake` == "500-<700 mL"
+posture_bad <- step_sheet$`Postural manoeuvres` == "Non-standard"
+# Cross-check the step-level records against the summary status in the baseline sheet.
+stopifnot(identical(step_sheet$`Self-administered Results`, result),
+          identical(water_low, grepl("Drink water<500ml", result, fixed = TRUE)),
+          identical(water_mid, grepl("Drink water 500-700ml", result, fixed = TRUE)),
+          identical(posture_bad, grepl("Posture movements are not standard", result, fixed = TRUE)))
+procedural_records <- data.frame(ID = baseline$Id, step_sheet[recorded_columns],
+                                 check.names = FALSE, row.names = NULL)
+# Response to the in-examination prompts to drink more water (not the initial water intake).
+response <- step_sheet$`Response to water guidance`
 response_labels <- c("Completed" = "Completed as prompted",
                      "Completed as prompted" = "Completed as prompted",
                      "Not completed despite prompting" = "Not completed despite prompting",
                      "No prompt issued" = "No prompt issued")
-stopifnot(!anyNA(response), all(response %in% names(response_labels)))
+stopifnot(all(response %in% names(response_labels)))
 procedural_records$`Response to water guidance` <- unname(response_labels[response])
 procedural_steps <- do.call(rbind, c(
   lapply(other_steps, function(step) step_rows(step, c("Success", "Fail"),
@@ -202,7 +213,10 @@ chronology$Different_calendar_date <- chronology$MCG_date != chronology$Screenin
 ogd_interval_summary <- data.frame(
   Measure = "OGD minus MCG examination time", N = n_fas, Median = median(ogd_interval),
   Q1 = unname(quantile(ogd_interval, .25)), Q3 = unname(quantile(ogd_interval, .75)), Unit = "minutes")
-reading_difference <- reading_time$`AI keyframe reading` - reading_time$`manual reading`
+manual_rt_col <- grep("^manual reading", names(reading_time), value = TRUE)[1]
+ai_rt_col <- grep("^AI keyframe reading", names(reading_time), value = TRUE)[1]
+reading_difference <- suppressWarnings(as.numeric(trimws(as.character(reading_time[[ai_rt_col]])))) -
+  suppressWarnings(as.numeric(trimws(as.character(reading_time[[manual_rt_col]]))))
 reading_difference <- data.frame(
   Comparison = "AI keyframe minus manual", N = length(reading_difference),
   Median = median(reading_difference), Q1 = unname(quantile(reading_difference, .25)),
@@ -290,7 +304,7 @@ lesion_descriptives <- rbind(lesion_counts("Manual", "Manual_Result", "Manual vs
 write_xlsx(list(
   Sample_size = sample_size, Study_flow = study_flow, Completion_rate = completion_rate,
   Table_1_age = baseline_age, Table_1_categories = baseline_categories, Table_S1_centres = centres,
-  Table_S4_steps = procedural_steps, Derived_procedural_steps = procedural_records,
+  Table_S4_steps = procedural_steps, Procedural_step_records = procedural_records,
   Protocol_deviations = protocol_deviations,
   Table_S5_coverage = coverage, Table_S6_exam_time = examination_duration,
   OGD_interval = ogd_interval_summary, Reading_time_difference = reading_difference,
